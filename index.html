@@ -6,6 +6,9 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; object-src 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <title>Otso Veisterä</title>
@@ -13,17 +16,49 @@
 <style>
 html { background: #fff; }
 body {
-  margin: 0; box-sizing: border-box;
+  margin: 0;
+  background: #fff; color: #000;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: clamp(0.95rem, 1.25vw, 1.2rem);
+}
+.screen {
+  box-sizing: border-box;
   min-height: 100vh; min-height: 100dvh;
   padding: 4vmin;
   display: flex; flex-direction: column; justify-content: space-between;
-  background: #fff; color: #000;
-  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
-nav { display: flex; flex-wrap: wrap; gap: 0.4em 1.8em; font-size: clamp(0.95rem, 1.25vw, 1.2rem); }
-a { color: #000; text-decoration: none; }
-a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-a:focus-visible { outline: 2px solid #000; outline-offset: 3px; }
+nav, .links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7em 1.8em; }
+nav { justify-content: space-between; }
+@media (max-width: 44rem) {
+  nav { font-size: clamp(0.8125rem, 4vw, 0.95rem); }
+  .links { width: 100%; justify-content: space-between; column-gap: 0.75em; }
+}
+a { color: inherit; text-decoration: none; }
+a:hover, #rarity a { text-decoration: underline; text-underline-offset: 0.2em; }
+button { all: unset; display: block; width: fit-content; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:is(button, a):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+nav a:not([hidden]), #baby > a { width: fit-content; display: inline-flex; align-items: center; min-height: 24px; }
+.pond { flex: 1; position: relative; }
+#bear {
+  display: none; position: absolute; z-index: 1; pointer-events: none;
+  top: 50%; left: 50%; translate: -50% -50%;
+  width: clamp(192px, 36vmin, 336px); max-width: 100%; max-height: 100%;
+}
+#bear.swimming { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .pond { touch-action: pinch-zoom; }
+  #bear .mist { animation: drift 2.4s steps(8) infinite; }
+  #bear .mist + .mist { animation-delay: -1.2s; }
+  #bear .reflection { animation: shimmer 1.8s steps(3) infinite alternate; }
+  #bear .eye { animation: blink 3.2s steps(1) infinite; }
+}
+@keyframes drift {
+  from { transform: translate(0, 3px); opacity: 0; }
+  30% { opacity: 0.65; }
+  to { transform: translate(-5px, -8px); opacity: 0; }
+}
+@keyframes shimmer { from { transform: translateX(-1px); } to { transform: translateX(2px); } }
+@keyframes blink { 0%, 71% { opacity: 1; } 68% { opacity: 0; } }
 h1 { margin: 0 0 -0.08em -0.04em; font-size: min(9.4vw, 30vh); font-weight: 700; line-height: 0.92; letter-spacing: -0.05em; white-space: nowrap; }
 .count { display: none; margin: 0.9em 0 0; font-size: clamp(0.95rem, 1.25vw, 1.2rem); }
 @media (max-aspect-ratio: 1/1) { h1 { font-size: 16.5vw; white-space: normal; } }
@@ -38,38 +73,117 @@ h1 { margin: 0 0 -0.08em -0.04em; font-size: min(9.4vw, 30vh); font-weight: 700;
 .tip { position: fixed; padding: 5px 7px; background: #000; color: #fff; font-size: 13px; line-height: 1; white-space: nowrap; pointer-events: none; }
 .tok .count { display: block; }
 @media (max-aspect-ratio: 1/1) { .tok h1 { font-size: 16vw; line-height: 1.22; } }
+
+#baby { display: none; background: #000; color: #fff; gap: 3rem; }
+#baby:target:not([hidden]) { display: flex; }
+#baby .pond { touch-action: auto; }
+#baby #bear { filter: invert(1); }
+#baby h2 { font-size: min(12.8vw, 30vh); line-height: 1; letter-spacing: -0.055em; margin: 0 0 0 -0.04em; }
+#baby p { margin: 0 0 1rem; }
+#choices { display: flex; flex-wrap: wrap; gap: 0.4em; font-size: clamp(1rem, 3vw, 2.5rem); margin-top: 0.8em; }
+#choices button { padding: 0 0.65em; line-height: max(2em, 44px); color: #000; letter-spacing: -0.035em; }
+#choices button:focus-visible { outline-color: #fff; }
+#choices button:hover { background: #fff; }
+[value="girl"] { background: #ddd6ff; }
+[value="boy"] { background: #c6f1d6; }
+[value="neutral"] { background: #ffe2b5; }
+#result { outline: none; }
+#result strong { display: block; width: fit-content; font-size: min(20vw, 38vh); line-height: 1; letter-spacing: -0.055em; white-space: nowrap; }
+#result p:last-child { margin: 1.3rem 0 0; }
+@media (max-aspect-ratio: 1/1) {
+  #baby h2 { font-size: 20vw; line-height: 0.9; }
+  #choices { margin-top: 1.4rem; font-size: clamp(1rem, 5vw, 2rem); }
+}
 </style>
 </head>
 <body>
+<main>
+<div class="screen" id="home">
 <nav>
+<div class="links">
 <a href="https://thetokencompany.com">the token company</a>
 <a href="https://github.com/OtsoBear">github</a>
 <a href="https://www.linkedin.com/in/otso-veistera">linkedin</a>
 <a href="mailto:o@tkn.co">o@tkn.co</a>
+</div>
+<a href="#baby" hidden>name your baby ↓</a>
 </nav>
+<div class="pond" aria-hidden="true">
+  <svg id="bear" viewBox="0 0 112 72" shape-rendering="crispEdges">
+    <defs>
+      <clipPath id="waterline"><rect width="112" height="54"/></clipPath>
+      <clipPath id="ripples">
+        <path d="M0 55H112V57H0ZM4 58H67V60H4ZM70 58H103V59H70ZM17 62H92V63H17ZM30 66H74V67H30Z"/>
+      </clipPath>
+    </defs>
+    <g class="profile">
+      <g clip-path="url(#waterline)">
+        <g id="grizzly" class="swimmer">
+          <!-- The two pairs of legs trade places beneath the shoulder and hip. -->
+          <g class="far" fill="#272727">
+            <path d="M22 35H35V43H37V47H40V57H30V52H28V48H25V44H22Z"/>
+            <path d="M52 34H65V45H63V50H61V57H50V52H51V49H53V44H52Z"/>
+          </g>
+          <g class="near">
+            <path d="M14 32H31V42H29V45H26V48H24V51H23V57H12V51H13V48H15V42H14Z"/>
+            <path d="M59 30H73V41H75V47H76V51H78V57H66V51H64V48H62V44H60Z"/>
+          </g>
+          <!-- Round ears and a little tail break up the silhouette. -->
+          <path d="M11 36V33H9V32H8V28H10V27H13V24H15V21H17V19H20V18H23V17H28V16H35V15H40V14H43V13H46V11H50V10H54V9H61V10H65V12H67V9H68V7H70V6H75V7H77V9H78V11H81V9H82V8H87V9H89V11H90V15H89V16H91V19H92V22H94V23H98V22H101V23H102V28H101V31H99V33H97V35H94V36H88V37H84V39H80V41H78V43H75V44H68V46H62V45H56V46H51V45H47V46H39V45H35V44H32V43H28V42H21V44H17V43H14V41H12V36Z"/>
+          <path fill="#222" d="M13 30V26H15V23H17V21H21V19H25V18H33V17H39V16H43V17H40V19H36V20H28V22H23V24H18V27H16V30Z
+            M32 30V26H35V23H39V21H42V18H46V15H49V13H53V12H61V13H65V15H67V17H60V18H55V20H49V21H45V24H41V26H37V28H35V30Z
+            M45 37V32H47V29H50V26H52V24H56V22H61V20H65V21H63V23H59V26H55V29H52V31H49V35H47V37Z
+            M63 32V27H65V25H67V21H70V19H72V21H71V26H69V28H66V32Z"/>
+          <path fill="#484848" d="M18 21V20H21V19H24V18H29V19H25V20H22V21Z
+            M41 19V17H45V15H48V13H51V12H55V11H61V12H56V13H53V14H50V16H47V18H44V19Z
+            M69 14V10H70V9H74V10H75V13H73V15H70V14ZM82 12V10H86V11H87V13H85V12Z"/>
+          <path fill="#303030" d="M77 15V13H84V14H87V16H89V19H87V18H85V16H81V15Z
+            M74 29V27H77V26H81V28H79V30H77V32H74V33H72V31H73V29Z"/>
+          <!-- A bead eye, short muzzle and upturned nose. -->
+          <path class="eye" fill="white" d="M83 21H86V24H83Z"/>
+          <path fill="#555" d="M84 31V28H85V26H87V24H96V27H98V28H100V30H98V32H96V33H88V32H86V31Z"/>
+          <path fill="#888" d="M87 27V25H90V24H95V25H92V26H89V27ZM98 23H101V24H98Z"/>
+          <path d="M89 29H91V30H96V29H98V27H99V30H97V31H90V30H89Z"/>
+          <path class="mist" d="M12 25h1v1h-1ZM31 11h1v1h-1ZM46 9h2v1h-2ZM8 39h2v1H8ZM66 9h1v1h-1Z"/>
+          <path class="mist" d="M22 15h2v1h-2ZM6 31h1v1H6ZM37 14h1v1h-1ZM59 6h1v1h-1Z"/>
+        </g>
+      </g>
+      <g clip-path="url(#ripples)" opacity=".48">
+        <g class="reflection"><use href="#grizzly" transform="translate(0 108) scale(1 -1)"/></g>
+      </g>
+      <path d="M2 53H22V54H2ZM29 53H44V54H29ZM48 54H85V55H48ZM89 54H99V55H89ZM9 58H17V59H9ZM39 58H47V59H39ZM59 57H71V58H59ZM76 59H91V60H76ZM47 64H55V65H47Z"/>
+    </g>
+  </svg>
+</div>
 <div>
-<h1 aria-label="hello im otso veisterä"><span class="w"><span class="t c0" data-id="24912">hello</span></span><span class="w"><span class="t c1" data-id="770"> im</span></span><span class="w"><span class="t c2" data-id="5806"> ot</span><span class="t c3" data-id="786">so</span></span><span class="w"><span class="t c4" data-id="1743"> ve</span><span class="t c0" data-id="1947">ister</span><span class="t c1" data-id="450">ä</span></span></h1>
+<h1><button type="button" aria-label="hello im otso veisterä" aria-description="Toggle token view" aria-pressed="false" aria-keyshortcuts="t"><span class="w"><span class="t c0" data-id="24912">hello</span></span><span class="w"><span class="t c1" data-id="770"> im</span></span><span class="w"><span class="t c2" data-id="5806"> ot</span><span class="t c3" data-id="786">so</span></span><span class="w"><span class="t c4" data-id="1743"> ve</span><span class="t c0" data-id="1947">ister</span><span class="t c1" data-id="450">ä</span></span></button></h1>
 <p class="count">that was 7 <span class="by">tokens</span></p>
 </div>
+</div>
+<section class="screen" id="baby" aria-label="name your baby" tabindex="-1" hidden>
+  <a href="#home">↑ back to otso</a>
+  <div class="pond" aria-hidden="true"></div>
+  <div id="picker">
+    <p id="prompt" role="status">you only get one. choose wisely.</p>
+    <h2>name your baby</h2>
+    <div id="choices" role="group" aria-label="choose a name category">
+      <button type="button" value="girl">girl</button>
+      <button type="button" value="boy">boy</button>
+      <button type="button" value="neutral">gender neutral</button>
+    </div>
+  </div>
+  <div id="result" role="group" aria-labelledby="baby-name" aria-describedby="rarity" tabindex="-1" hidden>
+    <p>say hello to</p>
+    <strong id="baby-name"></strong>
+    <p id="rarity">
+      <span id="summary"></span>
+      <span data-source="fi" hidden>in <a href="https://avoindata.suomi.fi/data/fi/dataset/none/resource/08c89936-a230-42e9-a9fc-288632e234f5" title="Filtered from DVV’s first-name data, 4 August 2026">finland’s DVV data</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span>
+      <span data-source="us" hidden>in <a href="https://www.ssa.gov/oact/babynames/limits.html" title="US Social Security Administration, 1880–2025">US baby name data</a></span>
+    </p>
+  </div>
+</section>
+</main>
+<script src="/static/site.js" defer></script>
 <script src="/static/ripple.js" defer></script>
-<script>
-const tip = document.createElement('div');
-tip.className = 'tip'; tip.hidden = true; tip.setAttribute('aria-hidden', 'true');
-document.body.appendChild(tip);
-addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 't' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-  document.body.classList.toggle('tok'); tip.hidden = true;
-});
-addEventListener('pointerover', (e) => {
-  const on = document.body.classList.contains('tok') && e.target.closest && e.target.closest('.t, .by');
-  if (!on) { tip.hidden = true; return; }
-  tip.textContent = on.dataset.id || 'tiktoken o200k_base';
-  tip.hidden = false;
-  const r = on.getBoundingClientRect();
-  tip.style.left = Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px';
-  tip.style.top = Math.max(8, r.top - tip.offsetHeight) + 'px';
-});
-document.addEventListener('pointerleave', () => { tip.hidden = true; });
-</script>
 </body>
 </html>
