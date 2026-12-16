@@ -213,6 +213,10 @@
     return 0.2 + 1.25 * speed / (speed + 800);
   }
 
+  function stoneRadius(s) {
+    return Math.min((gravity ? 8 : 7) * s.scale, s.pocket?.radius ?? Infinity);
+  }
+
   const letters = createLetters();
   const flashes = [];
   let gravity = false;
@@ -229,10 +233,12 @@
   }
 
   function throwStone(x, y, speed, angle, returned = false) {
-    stones.push({
+    const s = {
       x, y, vx: speed * Math.cos(angle), vy: speed * Math.sin(angle),
       scale: stoneSize(speed), lift: 0, age: returned ? -0.12 : 0, returned, path: [],
-    });
+    };
+    letters.capture(s);
+    stones.push(s);
   }
 
   function startPair() {
@@ -273,12 +279,13 @@
     return 4 * p * (1 - p) * P.skipHeight * s.scale;
   }
 
-  function moveStone(s, dt) {
+  function moveStone(s, dt, now) {
     s.age += dt;
     if (s.age < 0) return true; // A short pause before the bear sends it back.
     if (s.age >= P.skipTime) {
       s.age -= P.skipTime;
       advance(s, dt - s.age);
+      if (s.pocket) letters.collide(s, now, stoneRadius(s), P.skipHeight * s.scale);
       splash(s.x, s.y, s.scale * (gravity ? 0.6 : 1));
       s.vx *= P.speedRetained; s.vy *= P.speedRetained;
       const speed = Math.hypot(s.vx, s.vy);
@@ -300,7 +307,7 @@
       a.vx += dx * pull; a.vy += dy * pull;
       b.vx -= dx * pull; b.vy -= dy * pull;
     }
-    const reach = 7 * (a.scale + b.scale);
+    const reach = stoneRadius(a) + stoneRadius(b);
     if (d2 >= reach * reach || !d2) return;
     const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
     const approach = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
@@ -310,8 +317,8 @@
     a.vx -= nx * impulse; a.vy -= ny * impulse;
     b.vx += nx * impulse; b.vy += ny * impulse;
     const overlap = (reach - d) / 2;
-    a.x -= nx * overlap; a.y -= ny * overlap;
-    b.x += nx * overlap; b.y += ny * overlap;
+    if (!a.pocket) { a.x -= nx * overlap; a.y -= ny * overlap; }
+    if (!b.pocket) { b.x += nx * overlap; b.y += ny * overlap; }
     const x = a.x + nx * reach / 2, y = a.y - a.lift + ny * reach / 2;
     // Nearby impacts can share a burst while gravity pulls the stones together.
     if (gravity && flashes.some(f => f.age < 0.12 && Math.hypot(f.x - x, f.y - y) < 40)) return;
@@ -332,25 +339,30 @@
     letters.layout();
     // Keep the distance between contact tests shorter than a stone radius,
     // even when a long wind-up crosses the screen in just a few frames.
-    let fastest = 0;
-    for (const s of stones) fastest = Math.max(fastest, Math.hypot(s.vx, s.vy) + 4 * P.skipHeight * s.scale / P.skipTime);
-    const steps = Math.max(1, Math.ceil(fastest * dt / 3));
+    let steps = 1;
+    for (const s of stones) {
+      if (s.pocket) letters.follow(s);
+      const speed = Math.hypot(s.vx, s.vy) + 4 * P.skipHeight * s.scale / P.skipTime;
+      const travel = s.pocket ? Math.min(3, Math.max(0.5, s.pocket.radius / 2)) : 3;
+      steps = Math.max(steps, Math.ceil(speed * dt / travel));
+    }
     const step = dt / steps;
     for (let k = 0; k < steps; k++) {
       for (let i = stones.length - 1; i >= 0; i--) {
         const s = stones[i];
-        if (!moveStone(s, step)) { stones.splice(i, 1); continue; }
+        if (!moveStone(s, step, now)) { stones.splice(i, 1); continue; }
         if (s.age < 0) continue;
         if (visit && !s.returned && touchesBear(s.x, s.y - s.lift)) {
           stones.splice(i, 1);
           counterThrow(s, now);
           continue;
         }
-        letters.collide(s, now);
-        if (gravity) {
+        letters.collide(s, now, stoneRadius(s), P.skipHeight * s.scale);
+        if (gravity || s.pocket) {
           const prev = s.path.at(-1);
           const y = s.y - s.lift;
-          if (!prev || Math.hypot(s.x - prev.x, y - prev.y) >= 9) {
+          const spacing = s.pocket ? Math.min(4, s.pocket.radius) : 9;
+          if (!prev || Math.hypot(s.x - prev.x, y - prev.y) >= spacing) {
             s.path.push({ x: s.x, y, time: now - (steps - k - 1) * step * 1000 });
             if (s.path.length > 48) s.path.shift();
           }
@@ -379,24 +391,25 @@
   }
 
   function drawStones(dt, now) {
-    if (stones.length) stepStones(dt, now);
     const waving = letters.animate(now);
+    if (stones.length) stepStones(dt, now);
     g.beginPath();
     const speed = press && launchSpeed(press, now);
     if (press) drawOrbit(press, speed, dt);
     drawFlashes(dt);
     for (const s of stones) {
       if (s.age < 0) continue;
-      if (gravity) {
+      if (gravity || s.pocket) {
         // Draw the path actually travelled, including turns between frames.
+        const radius = stoneRadius(s);
         for (let j = s.path.length - 1; j >= 0; j--) {
           const p = s.path[j];
-          const fade = Math.max((now - p.time) / 300, (s.path.length - j) / 49);
+          const fade = Math.max((now - p.time) / (gravity ? 300 : 90), (s.path.length - j) / 49);
           if (fade >= 1) break;
-          diamond(p.x, p.y, 3.6 * (1 - fade));
+          diamond(p.x, p.y, Math.min(3.6, radius * 0.5) * (1 - fade));
         }
-        diamond(s.x, s.y, 1.7);
-        diamond(s.x, s.y - s.lift, 8 * s.scale);
+        diamond(s.x, s.y, Math.min(1.7, radius));
+        diamond(s.x, s.y - s.lift, radius);
         continue;
       }
       const tail = Math.ceil(6 * s.scale);

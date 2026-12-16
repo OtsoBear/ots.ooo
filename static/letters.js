@@ -104,31 +104,148 @@ function createLetters() {
     return { nx: nx / length, ny: ny / length };
   }
 
-  function collide(s, now) {
-    const radius = 7 * s.scale;
+  function wave(glyph, scale, now) {
+    const amplitude = Math.min(38, glyph.h * 0.24) * (0.75 + 0.5 * scale);
+    for (const other of glyph.word) {
+      const distance = Math.abs(other.index - glyph.index);
+      const height = amplitude * 0.92 ** distance;
+      if (height < 0.5) continue;
+      const wave = moving.get(other.el) || { pulses: [], offset: 0 };
+      wave.pulses.push({ start: now + distance * 32, height });
+      moving.set(other.el, wave);
+    }
+  }
+
+  // Flood the transparent region at release. If it reaches the padding, it's
+  // open to the pond. Otherwise measure clearance from the actual inner rim.
+  function opening(glyph, x, y) {
+    const m = glyph.mask ??= rasterize(glyph);
+    const index = (u, v) => Math.floor((u + m.pad) * m.d) + m.w * Math.floor((v + m.pad) * m.d);
+    const start = index(x, y);
+    if (m.data[4 * start + 3] >= 128) return;
+    const space = new Uint16Array(m.w * m.h);
+    const cells = [start], rim = [], steps = [1, -1, m.w, -m.w];
+    const inside = 65535;
+    space[start] = inside;
+    for (const i of cells) {
+      if (i < m.w || i >= space.length - m.w || i % m.w === 0 || i % m.w === m.w - 1) return;
+      for (const step of steps) {
+        const j = i + step;
+        if (space[j]) continue;
+        if (m.data[4 * j + 3] < 128) {
+          space[j] = inside;
+          cells.push(j);
+        } else if (space[i] === inside) {
+          space[i] = 1;
+          rim.push(i);
+        }
+      }
+    }
+    // Four-neighbor distance matches the diamond-shaped stones.
+    for (const i of rim) {
+      for (const step of steps) {
+        const j = i + step;
+        if (space[j] !== inside) continue;
+        space[j] = space[i] + 1;
+        rim.push(j);
+      }
+    }
+    const clearance = (u, v) => (space[index(u, v)] - 0.5) / m.d;
+    const center = rim.at(-1);
+    const room = (space[center] - 0.5) / m.d;
+    const radius = room * 0.7;
+    let nearest = Infinity, px, py;
+    for (const i of cells) {
+      if (space[i] - 0.5 < radius * m.d) continue;
+      const u = (i % m.w + 0.5) / m.d - m.pad;
+      const v = (Math.floor(i / m.w) + 0.5) / m.d - m.pad;
+      const distance = (u - x) ** 2 + (v - y) ** 2;
+      if (distance < nearest) { nearest = distance; px = u; py = v; }
+    }
+    // A point deep in this particular opening identifies it after reflow,
+    // even for glyphs with multiple independent openings.
+    const anchorX = ((center % m.w + 0.5) / m.d - m.pad) / glyph.w;
+    const anchorY = ((Math.floor(center / m.w) + 0.5) / m.d - m.pad) / glyph.h;
+    return { glyph, x: px, y: py, radius, clearance, anchorX, anchorY };
+  }
+
+  function top(glyph) {
+    return glyph.y + (moving.get(glyph.el)?.offset || 0);
+  }
+
+  function capture(s) {
+    layout();
+    for (const glyph of letters) {
+      const u = s.x - glyph.x, v = s.y - top(glyph);
+      if (u < 0 || u > glyph.w || v < 0 || v > glyph.h) continue;
+      const pocket = opening(glyph, u, v);
+      if (!pocket) continue;
+      s.pocket = pocket;
+      follow(s);
+      return;
+    }
+  }
+
+  // Only the reference frame follows the letter. The live stone keeps its
+  // velocity, skip phase and interactions with every other stone.
+  function follow(s) {
+    let p = s.pocket;
+    if (!letters.includes(p.glyph)) {
+      const glyph = letters.find(g => g.el === p.glyph.el);
+      s.pocket = p = glyph && opening(glyph, p.anchorX * glyph.w, p.anchorY * glyph.h);
+      s.path.length = 0;
+      if (!p) return;
+    }
+    s.x = p.glyph.x + p.x;
+    s.y = top(p.glyph) + p.y;
+  }
+
+  function reflect(s, nx, ny) {
+    const dot = s.vx * nx + s.vy * ny;
+    if (dot < 0) {
+      s.vx -= 2 * dot * nx; s.vy -= 2 * dot * ny;
+    }
+  }
+
+  function innerWall(s, now, r, maxLift) {
+    const p = s.pocket, glyph = p.glyph;
+    const x = s.x - glyph.x, y = s.y - top(glyph);
+    if (p.clearance(x, y) >= r) {
+      p.x = x; p.y = y;
+    } else {
+      const hit = contact(glyph, x, y, r + 1 / glyph.mask.d);
+      if (hit && s.vx * hit.nx + s.vy * hit.ny < 0) reflect(s, hit.nx, hit.ny);
+      else { s.vx = -s.vx; s.vy = -s.vy; }
+      s.x = glyph.x + p.x;
+      s.y = top(glyph) + p.y;
+      if (!moving.has(glyph.el)) wave(glyph, s.scale, now);
+    }
+    // Fit the projected arc under the upper rim without changing its duration.
+    let room = 0;
+    while (room < maxLift && p.clearance(p.x, p.y - room - 1) >= r) room++;
+    s.lift *= Math.min(1, room / maxLift);
+  }
+
+  function collide(s, now, radius = 7 * s.scale, maxLift) {
+    if (s.pocket) return innerWall(s, now, radius, maxLift);
     for (const glyph of letters) {
       const x = s.x - glyph.x, pad = radius + 0.15 * glyph.h;
       if (x < -pad || x > glyph.w + pad) continue;
-      const y = s.y - s.lift - glyph.y - (moving.get(glyph.el)?.offset || 0);
+      const y = s.y - s.lift - top(glyph);
       if (y < -pad || y > glyph.h + pad) continue;
       const hit = contact(glyph, x, y, radius);
       if (!hit) continue;
-      if (s.inText) return;
-      s.inText = true;
       const { nx, ny } = hit;
-      const dot = s.vx * nx + s.vy * ny;
-      if (dot < 0) {
-        s.vx -= 2 * dot * nx; s.vy -= 2 * dot * ny;
+      reflect(s, nx, ny);
+      // A wave or the vertical skip arc can move the rim into a stone even
+      // after it has bounced. Resolve that overlap without repeating the wave.
+      for (let push = 1; push <= radius + 3; push++) {
+        if (contact(glyph, x + nx * push, y + ny * push, radius)) continue;
+        s.x += nx * push; s.y += ny * push;
+        break;
       }
-      const amplitude = Math.min(38, glyph.h * 0.24) * (0.75 + 0.5 * s.scale);
-      for (const other of glyph.word) {
-        const distance = Math.abs(other.index - glyph.index);
-        const height = amplitude * 0.92 ** distance;
-        if (height < 0.5) continue;
-        const wave = moving.get(other.el) || { pulses: [], offset: 0 };
-        wave.pulses.push({ start: now + distance * 32, height });
-        moving.set(other.el, wave);
-      }
+      if (!s.inText) wave(glyph, s.scale, now);
+      s.inText = true;
       return;
     }
     s.inText = false;
@@ -154,5 +271,5 @@ function createLetters() {
     return moving.size > 0;
   }
 
-  return { layout, collide, animate };
+  return { layout, collide, animate, capture, follow };
 }
