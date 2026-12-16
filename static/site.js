@@ -1,16 +1,10 @@
 const tip = document.createElement('div');
 tip.className = 'tip'; tip.hidden = true; tip.setAttribute('aria-hidden', 'true');
 document.body.appendChild(tip);
-const nameButton = document.querySelector('h1 button');
-function toggleTokens() {
-  const enabled = document.body.classList.toggle('tok');
-  nameButton.setAttribute('aria-pressed', String(enabled));
-  tip.hidden = true;
-}
-nameButton.addEventListener('click', toggleTokens);
 addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() !== 't' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-  toggleTokens();
+  document.body.classList.toggle('tok');
+  tip.hidden = true;
 });
 addEventListener('pointerover', (e) => {
   const on = document.body.classList.contains('tok') && e.target.closest && e.target.closest('.t, .by');
