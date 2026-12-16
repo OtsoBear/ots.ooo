@@ -44,9 +44,11 @@
     ringTime: 0.82,
     trailGap: 8,
     trailTime: 0.65,
+    skipHeight: 38,
     skipTime: 0.26,    // seconds between water contacts
     speedRetained: 0.76,
     sinkSpeed: 230,    // pixels per second
+    gravityStrength: 480_000_000,
   };
   const CELL = 8, SUB = 1 / 120, TAU = 2 * Math.PI;
 
@@ -211,32 +213,200 @@
     return 0.2 + 1.25 * speed / (speed + 800);
   }
 
+  const letters = createLetters();
+  const flashes = [];
+  let gravity = false;
+  let noticeTimer;
+  function toggleGravity() {
+    gravity = !gravity;
+    if (gravity && stones.length < 2) startPair();
+    if (!gravity) for (const s of stones) s.path.length = 0;
+    const notice = document.querySelector('#gravity');
+    notice.textContent = gravity ? 'gravity on' : 'gravity off';
+    notice.classList.add('visible');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => notice.classList.remove('visible'), 1400);
+  }
+
+  function throwStone(x, y, speed, angle, returned = false) {
+    stones.push({
+      x, y, vx: speed * Math.cos(angle), vy: speed * Math.sin(angle),
+      scale: stoneSize(speed), lift: 0, age: returned ? -0.12 : 0, returned, path: [],
+    });
+  }
+
+  function startPair() {
+    const pond = document.querySelector(scrollY >= innerHeight / 2 ? '#baby .pond' : '#home .pond');
+    const box = pond.getBoundingClientRect();
+    const cx = w / 2, cy = box.top + box.height / 2;
+    const radius = Math.min(270, w * 0.32, box.height * 0.46);
+    if (!stones.length) {
+      // Give the pair opposite sideways velocities so they miss on the first pass.
+      const speed = Math.max(320, radius * 2.9);
+      throwStone(cx - radius, cy, speed, -Math.PI / 2);
+      throwStone(cx + radius, cy, speed, Math.PI / 2);
+      return;
+    }
+
+    // Keep a solo throw intact. Its partner starts across the pond with a
+    // sideways kick if the two would otherwise hit almost head-on.
+    const s = stones[0];
+    const x = cx + (s.x < cx ? radius : -radius);
+    const y = cy + (s.y < cy ? radius : -radius) * 0.35;
+    const dx = x - s.x, dy = y - s.y, distance = Math.hypot(dx, dy) || 1;
+    const across = (dx * s.vy - dy * s.vx) / distance;
+    const kick = Math.sign(across || 1) * Math.max(0, 2 * distance - 1.6 * Math.abs(across));
+    const vx = -0.6 * s.vx + kick * dy / distance, vy = -0.6 * s.vy - kick * dx / distance;
+    throwStone(x, y, Math.hypot(vx, vy), Math.atan2(vy, vx));
+    splash(x, y, 0.6);
+  }
+
+  function advance(s, dt) {
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    if (s.x < 0 || s.x > w) { s.x = ground(s.x, w); s.vx *= -1; }
+    if (s.y < 0 || s.y > h) { s.y = ground(s.y, h); s.vy *= -1; }
+  }
+
+  function skipLift(s, age) {
+    const p = age / P.skipTime;
+    return 4 * p * (1 - p) * P.skipHeight * s.scale;
+  }
+
+  function moveStone(s, dt) {
+    s.age += dt;
+    if (s.age < 0) return true; // A short pause before the bear sends it back.
+    if (s.age >= P.skipTime) {
+      s.age -= P.skipTime;
+      advance(s, dt - s.age);
+      splash(s.x, s.y, s.scale * (gravity ? 0.6 : 1));
+      s.vx *= P.speedRetained; s.vy *= P.speedRetained;
+      const speed = Math.hypot(s.vx, s.vy);
+      if (speed < P.sinkSpeed) return false;
+      s.scale = stoneSize(speed);
+    }
+    advance(s, Math.min(dt, s.age));
+    s.lift = skipLift(s, s.age);
+    return true;
+  }
+
+  function interact(a, b, dt) {
+    const dx = b.x - a.x, dy = (b.y - b.lift) - (a.y - a.lift);
+    const d2 = dx * dx + dy * dy;
+    if (gravity) {
+      // A long-range pull turns even widely separated throws back toward
+      // each other. Soften close passes and share the pull across the group.
+      const pull = (28 + P.gravityStrength / (d2 + 180 ** 2) ** 1.5) * dt * 2 / stones.length;
+      a.vx += dx * pull; a.vy += dy * pull;
+      b.vx -= dx * pull; b.vy -= dy * pull;
+    }
+    const reach = 7 * (a.scale + b.scale);
+    if (d2 >= reach * reach || !d2) return;
+    const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;
+    const approach = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+    if (approach <= 0) return;
+    // Exchange the normal components of velocity, keeping glancing hits oblique.
+    const impulse = 0.97 * approach;
+    a.vx -= nx * impulse; a.vy -= ny * impulse;
+    b.vx += nx * impulse; b.vy += ny * impulse;
+    const overlap = (reach - d) / 2;
+    a.x -= nx * overlap; a.y -= ny * overlap;
+    b.x += nx * overlap; b.y += ny * overlap;
+    const x = a.x + nx * reach / 2, y = a.y - a.lift + ny * reach / 2;
+    // Nearby impacts can share a burst while gravity pulls the stones together.
+    if (gravity && flashes.some(f => f.age < 0.12 && Math.hypot(f.x - x, f.y - y) < 40)) return;
+    flashes.push({ x, y, age: 0, size: 1 });
+  }
+
+  function counterThrow(s, now) {
+    const y = s.y - s.lift;
+    visit.hit = now;
+    flashes.push({ x: s.x, y, age: 0, size: 2 });
+    const angle = Math.atan2(-s.vy, -s.vx);
+    const speed = Math.hypot(s.vx, s.vy) + 450;
+    for (const offset of [-0.5, 0, 0.5]) throwStone(s.x, y, speed, angle + offset, true);
+    splash(visit.cx, visit.water, 1.15);
+  }
+
+  function stepStones(dt, now) {
+    letters.layout();
+    // Keep the distance between contact tests shorter than a stone radius,
+    // even when a long wind-up crosses the screen in just a few frames.
+    let fastest = 0;
+    for (const s of stones) fastest = Math.max(fastest, Math.hypot(s.vx, s.vy) + 4 * P.skipHeight * s.scale / P.skipTime);
+    const steps = Math.max(1, Math.ceil(fastest * dt / 3));
+    const step = dt / steps;
+    for (let k = 0; k < steps; k++) {
+      for (let i = stones.length - 1; i >= 0; i--) {
+        const s = stones[i];
+        if (!moveStone(s, step)) { stones.splice(i, 1); continue; }
+        if (s.age < 0) continue;
+        if (visit && !s.returned && touchesBear(s.x, s.y - s.lift)) {
+          stones.splice(i, 1);
+          counterThrow(s, now);
+          continue;
+        }
+        letters.collide(s, now);
+        if (gravity) {
+          const prev = s.path.at(-1);
+          const y = s.y - s.lift;
+          if (!prev || Math.hypot(s.x - prev.x, y - prev.y) >= 9) {
+            s.path.push({ x: s.x, y, time: now - (steps - k - 1) * step * 1000 });
+            if (s.path.length > 48) s.path.shift();
+          }
+        }
+        for (let j = i + 1; j < stones.length; j++) {
+          if (stones[j].age >= 0) interact(s, stones[j], step);
+        }
+      }
+    }
+  }
+
+  function drawFlashes(dt) {
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      const f = flashes[i];
+      f.age += dt;
+      const p = f.age / 0.36;
+      if (p >= 1) { flashes.splice(i, 1); continue; }
+      for (let j = 0; j < 12; j++) {
+        const a = j * TAU / 12;
+        const r = (j % 3 ? 29 : 52) * f.size * (1 - (1 - p) ** 3);
+        const x = f.x + r * Math.cos(a), y = f.y + r * Math.sin(a);
+        diamond(x, y, (j % 3 ? 3 : 5) * (1 - p));
+        if (!(j % 3)) diamond(x * 0.75 + f.x * 0.25, y * 0.75 + f.y * 0.25, 3 * (1 - p));
+      }
+    }
+  }
+
   function drawStones(dt, now) {
+    if (stones.length) stepStones(dt, now);
+    const waving = letters.animate(now);
     g.beginPath();
     const speed = press && launchSpeed(press, now);
     if (press) drawOrbit(press, speed, dt);
-    for (let i = stones.length - 1; i >= 0; i--) {
-      const s = stones[i];
-      s.age += dt;
-      if (s.age >= P.skipTime) {
-        const distance = s.speed * P.skipTime;
-        s.x += s.ux * distance; s.y += s.uy * distance;
-        splash(ground(s.x, w), ground(s.y, h), stoneSize(s.speed));
-        s.age -= P.skipTime;
-        s.speed *= P.speedRetained;
-        if (s.speed < P.sinkSpeed) { stones.splice(i, 1); continue; }
+    drawFlashes(dt);
+    for (const s of stones) {
+      if (s.age < 0) continue;
+      if (gravity) {
+        // Draw the path actually travelled, including turns between frames.
+        for (let j = s.path.length - 1; j >= 0; j--) {
+          const p = s.path[j];
+          const fade = Math.max((now - p.time) / 300, (s.path.length - j) / 49);
+          if (fade >= 1) break;
+          diamond(p.x, p.y, 3.6 * (1 - fade));
+        }
+        diamond(s.x, s.y, 1.7);
+        diamond(s.x, s.y - s.lift, 8 * s.scale);
+        continue;
       }
-      const scale = stoneSize(s.speed), tail = Math.ceil(6 * scale);
-      const spacing = Math.min(0.012, 18 / s.speed);
+      const tail = Math.ceil(6 * s.scale);
+      const spacing = Math.min(0.012, 18 / Math.hypot(s.vx, s.vy));
       for (let j = 0; j <= tail; j++) {
-        const t = s.age - j * spacing;
-        if (t < 0) break;
-        const d = s.speed * t;
-        const x = ground(s.x + s.ux * d, w), y = ground(s.y + s.uy * d, h);
-        const p = t / P.skipTime;
-        const lift = 4 * p * (1 - p) * 38 * scale;
+        const t = j * spacing;
+        if (t > s.age) break;
+        const x = ground(s.x - s.vx * t, w), y = ground(s.y - s.vy * t, h);
         if (!j) diamond(x, y, 1.7);
-        diamond(x, y - lift, (j ? 4 * (1 - j / (tail + 1)) : 7) * scale);
+        diamond(x, y - skipLift(s, s.age - t), (j ? 4 * (1 - j / (tail + 1)) : 7) * s.scale);
       }
     }
     for (let i = rings.length - 1; i >= 0; i--) {
@@ -263,16 +433,34 @@
       diamond(t.x, t.y, r * 0.45);
     }
     g.fill();
-    return speed >= P.sinkSpeed || stones.length || rings.length || trail.length;
+    return waving || speed >= P.sinkSpeed || stones.length || flashes.length || rings.length || trail.length;
   }
 
   const swimmer = bear.querySelector('.swimmer');
   const profile = bear.querySelector('.profile');
+  const coat = bear.querySelector('.coat'), heart = bear.querySelector('.heart');
   const nearLegs = bear.querySelector('.near'), farLegs = bear.querySelector('.far');
+  const nearPaws = [...nearLegs.children], farPaws = [...farLegs.children];
   let visit = null;
+
+  function touchesBear(x, y) {
+    const b = visit;
+    if (!b.unit || y > b.water || y < 0) return false;
+    // Undo the sprite's facing, dive and stride. Only solid pixels above
+    // the water count, not the moving reflection or the drifting mist.
+    const point = { x: 56 + b.face * (x - b.cx) / b.unit, y: 54 + (y - b.water) / b.unit - b.offset };
+    if (point.x < 8 || point.x > 102 || point.y < 6 || point.y > 57) return false;
+    if (coat.isPointInFill(point)) return true;
+    point.x -= b.leg;
+    if (nearPaws.some(paw => paw.isPointInFill(point))) return true;
+    point.x += 2 * b.leg;
+    return farPaws.some(paw => paw.isPointInFill(point));
+  }
+
   function startSwim() {
     active = performance.now();
-    visit = { x: 0, y: 0, stride: 0, start: active };
+    visit = { x: 0, y: 0, stride: 0, start: active, face: 1, hit: -Infinity };
+    heart.setAttribute('visibility', 'hidden');
     swimmer.setAttribute('transform', 'translate(0 46)');
     profile.removeAttribute('transform');
     const r = bear.getBoundingClientRect();
@@ -311,15 +499,33 @@
       sim.push(cx + visit.x, water + visit.y, cx + x, water + y, 170);
       visit.stride += travel * 112 / Math.max(1, bear.clientWidth) / 6;
     }
-    if (dx < -14) profile.setAttribute('transform', 'translate(112 0) scale(-1 1)');
-    if (dx > 14) profile.removeAttribute('transform');
+    if (Math.abs(dx) > 14 && Math.sign(dx) !== visit.face) {
+      visit.face = Math.sign(dx);
+      if (dx < 0) profile.setAttribute('transform', 'translate(112 0) scale(-1 1)');
+      else profile.removeAttribute('transform');
+    }
     const stride = Math.round(3 * Math.sin(visit.stride));
     nearLegs.setAttribute('transform', `translate(${stride} 0)`);
     farLegs.setAttribute('transform', `translate(${-stride} 0)`);
     visit.x = x; visit.y = y;
     bear.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     const bob = Math.round(Math.cos(2 * visit.stride) * 0.75);
-    swimmer.setAttribute('transform', `translate(0 ${Math.round(46 * depth ** 2) + bob})`);
+    const sinceHit = (now - visit.hit) / 1000;
+    const hop = Math.min(1, sinceHit / 0.46);
+    visit.offset = Math.round(46 * depth ** 2 - 14 * 4 * hop * (1 - hop)) + bob;
+    visit.cx = cx + Math.round(x);
+    visit.unit = Math.min(bear.clientWidth / 112, bear.clientHeight / 72);
+    visit.water = cy + Math.round(y) + 18 * visit.unit;
+    visit.leg = stride;
+    swimmer.setAttribute('transform', `translate(0 ${visit.offset})`);
+    if (sinceHit < 1) {
+      const scale = Math.min(1.6, sinceHit * 16, (1 - sinceHit) * 8);
+      heart.setAttribute('visibility', 'visible');
+      heart.setAttribute('transform', `translate(78 ${Math.round(-10 - 16 * sinceHit)}) scale(${scale}) translate(-4 -4)`);
+    } else if (visit.hit !== -Infinity) {
+      heart.setAttribute('visibility', 'hidden');
+      visit.hit = -Infinity;
+    }
   }
 
   let px = null, py = 0, pt = 0, running = false, last = 0, acc = 0, still = 0, active = performance.now();
@@ -370,7 +576,8 @@
     // partial step between the last sample and the actual release point.
     const remainder = Math.hypot(x - p.anchorX, y - p.anchorY);
     const angle = p.heading + p.bend * (0.5 + remainder / p.chord);
-    stones.push({ x, y, speed, ux: Math.cos(angle), uy: Math.sin(angle), age: 0 });
+    throwStone(x, y, speed, angle);
+    if (gravity && stones.length === 1) startPair();
   }
 
   addEventListener('pointermove', (e) => {
@@ -426,6 +633,7 @@
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
     active = performance.now();
     const key = e.key.toLowerCase();
+    if (key === 'g') toggleGravity();
     let x = 0.1 + 0.8 * Math.random(), y = 0.2 + 0.6 * Math.random();
     if (key === ' ') { x = 0.5; y = 0.8; }
     for (let r = 0; r < ROWS.length; r++) {
