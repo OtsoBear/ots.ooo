@@ -1,8 +1,13 @@
 (() => {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const bear = document.querySelector('#bear');
-  const arrows = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
-  const code = '↑↑↓↓←→', visitTime = 8;
+  const arrows = { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' };
+  const code = 'uuddlr', visitTime = 8;
+  function activeScreen() {
+    const home = document.querySelector('#home');
+    if (scrollY < innerHeight / 2) return home;
+    return document.querySelector('section.screen:not([hidden])') || home;
+  }
   let keys = '';
   addEventListener('blur', () => { keys = ''; });
   addEventListener('keydown', (e) => {
@@ -15,8 +20,8 @@
     keys = (keys + arrow).slice(-code.length);
     if (keys !== code || bear.classList.contains('swimming')) return;
     keys = '';
-    dispatchEvent(new Event('bearfound'));
-    const section = document.querySelector(scrollY >= innerHeight / 2 ? '#baby' : '#home');
+    import(`./${code}.js`).catch(error => console.warn('Could not load the extra section.', error));
+    const section = activeScreen();
     // The arrow keys may have scrolled the page partway between sections.
     section.scrollIntoView({ behavior: 'instant' });
     section.querySelector('.pond').append(bear);
@@ -242,7 +247,7 @@
   }
 
   function startPair() {
-    const pond = document.querySelector(scrollY >= innerHeight / 2 ? '#baby .pond' : '#home .pond');
+    const pond = activeScreen().querySelector('.pond');
     const box = pond.getBoundingClientRect();
     const cx = w / 2, cy = box.top + box.height / 2;
     const radius = Math.min(270, w * 0.32, box.height * 0.46);
@@ -612,7 +617,7 @@
   document.addEventListener('pointerleave', () => { px = null; });
 
   addEventListener('pointerdown', (e) => {
-    if (press || !e.isPrimary || e.button !== 0 || e.target.closest('a, button, .count, #result')) return;
+    if (press || !e.isPrimary || e.button !== 0 || e.target.closest('a, button, .count, [data-no-drag]')) return;
     e.preventDefault();
     e.target.setPointerCapture(e.pointerId);
     px = null;

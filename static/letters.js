@@ -1,7 +1,7 @@
 // Match the visible type with small, lazily rasterized masks. The DOM still
 // handles font selection, kerning, line wrapping, links and token highlights.
 function createLetters() {
-  const selector = 'nav a, h1, .count, #baby > a, #prompt, h2, #choices button, #result p, #baby-name';
+  const selector = 'nav a, h1, .count, section > a, section p, h2, section button, section strong';
   const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const segmenter = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   const moving = new Map();
